@@ -13,7 +13,7 @@
 #
 # LIST is comma-separated, or `all`.  Targets default to every platform this
 # host can build; rubies default to the running Ruby only.  `all
-# --rubies=3.3,3.4,4.0` switches interpreter for each ABI via `mise exec
+# --rubies=3.3,3.4,4.0,4.1` switches interpreter for each ABI via `mise exec
 # ruby@X`, so it installs those Rubies on demand (a source build, several
 # minutes each, once).
 #
@@ -51,7 +51,7 @@ RUNNERS = { "linux" => "ubuntu-26.04", "darwin" => "macos-15" }.freeze
 # The ABIs the published gems carry a compiled extension for.  Matches
 # required_ruby_version in libzip-ruby.gemspec; Ruby 3.2 is EOL as of 2026-03
 # and deliberately not supported.
-DEFAULT_RUBIES = %w[3.3 3.4 4.0].freeze
+DEFAULT_RUBIES = %w[3.3 3.4 4.0 4.1].freeze
 
 class Packager
   def initialize(options)
