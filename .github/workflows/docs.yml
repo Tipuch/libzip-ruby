@@ -32,6 +32,7 @@ jobs:
           key: zig-${{ runner.os }}-${{ steps.zig.outputs.version }}-ruby-3.4-${{ hashFiles('build.zig', 'build.zig.zon') }}
           restore-keys: zig-${{ runner.os }}-${{ steps.zig.outputs.version }}-ruby-3.4-
       - run: script/install-zig
+      - run: sudo apt-get update && sudo apt-get install -y libssl-dev pkgconf
       - run: zig build
       - run: script/doc --check
       - run: script/doc

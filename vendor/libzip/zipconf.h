@@ -2,13 +2,13 @@
 #define _HAD_ZIPCONF_H
 /*
    zipconf.h -- platform specific include file
-   Hand-resolved from libzip 1.11.4 zipconf.h.in for a static build
+   Hand-resolved from libzip 1.12.1 zipconf.h.in for a static build
    (see build.zig; replaces the CMake configure step).
  */
-#define LIBZIP_VERSION "1.11.4"
+#define LIBZIP_VERSION "1.12.1"
 #define LIBZIP_VERSION_MAJOR 1
-#define LIBZIP_VERSION_MINOR 11
-#define LIBZIP_VERSION_MICRO 4
+#define LIBZIP_VERSION_MINOR 12
+#define LIBZIP_VERSION_MICRO 1
 #define ZIP_STATIC
 #include <stdint.h>
 typedef int8_t zip_int8_t;

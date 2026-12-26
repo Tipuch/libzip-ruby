@@ -2,7 +2,7 @@ Gem::Specification.new do |spec|
   spec.name     = "libzip-ruby"
   # Single source of truth: build.zig reads this file and stamps the value into
   # LibZip::VERSION, script/package tags the release, so they cannot disagree.
-  spec.version  = "0.1.0"
+  spec.version  = "0.1.1"
   spec.summary  = "libzip bindings for Ruby, with libzip and zlib linked in"
   spec.description = <<~TEXT
     Ruby bindings for libzip, the C library for reading and writing zip

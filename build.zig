@@ -4,6 +4,11 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
+    // The configuration depends on whichever `ruby` is first on PATH, which Zig
+    // can't track.  Without this it reuses the cached configuration after a
+    // Ruby switch and compiles against the previous Ruby's headers.
+    b.graph.poisonCache();
+
     const rubyhdrdir = ruby_config(b, "rubyhdrdir") catch |err| {
         @panic(@errorName(err));
     };
@@ -22,21 +27,12 @@ pub fn build(b: *std.Build) void {
     const hdr = sanitizeHeaders(b, headers, rubyhdrdir, "hdr");
     const archhdr = sanitizeHeaders(b, headers, rubyarchhdrdir, "archhdr");
 
-    // Bundled libzip + zlib, fetched by the package manager and statically
-    // digested into the extension, so the gem needs no runtime dependency.
+    // libzip and zlib are linked statically.  Crypto comes from the system.
     const zlib_dep = b.dependency("zlib", .{ .target = target, .optimize = optimize });
     const libzip_dep = b.dependency("libzip", .{ .target = target, .optimize = optimize });
-    const mbedtls_dep = b.dependency("mbedtls", .{ .target = target, .optimize = optimize });
 
     const zlib_static = addZlib(b, zlib_dep, target, optimize);
-    const mbedcrypto_static = mbedtls_dep.artifact("mbedtls");
-    // Its objects end up inside libzip_ruby.so, like zlib's and libzip's, so
-    // they must be PIC.  We set it here because the flag belongs to mbedTLS's
-    // own build.zig, which doesn't: on a glibc target PIC is the default and
-    // the omission is invisible, while a musl target defaults to non-PIC and
-    // the link fails on thousands of absolute relocations.
-    mbedcrypto_static.root_module.pic = true;
-    const libzip_static = addLibZip(b, libzip_dep, zlib_dep, mbedtls_dep, zlib_static, mbedcrypto_static, target, optimize);
+    const libzip_static = addLibZip(b, libzip_dep, zlib_dep, zlib_static, target, optimize);
 
     const translate_c = b.addTranslateC(.{
         .root_source_file = b.path("src/c.h"),
@@ -83,9 +79,13 @@ pub fn build(b: *std.Build) void {
         .root_module = mod,
         .linkage = .dynamic,
     });
-    // Static libzip (and, through it, static zlib) - not the system one.  The
-    // resulting .so must have no NEEDED entries besides libc/ld.
+    // Static libzip and zlib, not the system's.  The .so may only depend on
+    // libc and, on Linux, libcrypto.
     lib.root_module.linkLibrary(libzip_static);
+
+    if (target.result.os.tag == .linux) {
+        addOpenSSL(b, libzip_dep, libzip_static.root_module, lib.root_module, target);
+    }
 
     if (target.result.os.tag == .macos) {
         // On Darwin a Ruby extension is a Mach-O bundle with rb_* references
@@ -93,6 +93,13 @@ pub fn build(b: *std.Build) void {
         // permits with `-undefined dynamic_lookup`.  Linux allows undefined
         // symbols in a shared object by default, hence the branch.
         lib.linker_allow_shlib_undefined = true;
+
+        // CommonCrypto is part of libSystem, and Zig ships its headers.
+        libzip_static.root_module.addCMacro("HAVE_COMMONCRYPTO", "1");
+        libzip_static.root_module.addCSourceFile(.{
+            .file = libzip_dep.path("lib/zip_crypto_commoncrypto.c"),
+            .flags = &.{"-fvisibility=hidden"},
+        });
     }
 
     // Installed into the prefix when running `zig build` (default `zig-out/`).
@@ -159,14 +166,12 @@ fn addZlib(
 }
 
 /// libzip with AES support, but without bzip2/lzma/zstd.
-/// All cryptographic operations are supplied by libzip and mbedcrypto.
+/// build() adds the crypto backend, which depends on the platform.
 fn addLibZip(
     b: *std.Build,
     dep: *std.Build.Dependency,
     zlib_dep: *std.Build.Dependency,
-    mbedtls_dep: *std.Build.Dependency,
     zlib: *std.Build.Step.Compile,
-    mbedcrypto: *std.Build.Step.Compile,
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
 ) *std.Build.Step.Compile {
@@ -180,9 +185,7 @@ fn addLibZip(
     // zipconf.h/config.h are the hand-resolved ones for this static build.
     mod.addIncludePath(b.path("vendor/libzip"));
     mod.addIncludePath(dep.path("lib"));
-    mod.addIncludePath(mbedtls_dep.path("include"));
     mod.addCMacro("HAVE_CRYPTO", "1");
-    mod.addCMacro("HAVE_MBEDTLS", "1");
     // libzip includes <zlib.h>.  On a native build clang will cheerfully find the
     // *system* one via the host include dirs; cross targets have no system
     // zlib, and linkLibrary() doesn't propagate include dirs to a dependent's
@@ -221,38 +224,86 @@ fn addLibZip(
     mod.addCSourceFile(.{ .file = err_str, .flags = &.{"-fvisibility=hidden"} });
 
     mod.linkLibrary(zlib);
-    mod.linkLibrary(mbedcrypto);
 
     return b.addLibrary(.{ .name = "zip", .linkage = .static, .root_module = mod });
 }
 
-/// From lib/CMakeLists.txt, with the 3 AES sources enabled.
-/// Excluded: bzip2, lzma and zstd.
+/// Adds libzip's OpenSSL backend and links the system's libcrypto.
+///
+/// Cross builds have no libcrypto to link, so we always link a stub with the
+/// same soname.  The real library is loaded at runtime.
+///
+/// pkg-config picks the OpenSSL version.  Set PKG_CONFIG_PATH to change it.
+fn addOpenSSL(
+    b: *std.Build,
+    dep: *std.Build.Dependency,
+    libzip: *std.Build.Module,
+    extension: *std.Build.Module,
+    target: std.Build.ResolvedTarget,
+) void {
+    const version = pkgConfig(b, "--modversion");
+    const includedir = pkgConfig(b, "--variable=includedir");
+    const libdir = pkgConfig(b, "--variable=libdir");
+
+    const major = std.fmt.parseInt(usize, std.mem.sliceTo(version, '.'), 10) catch 0;
+    if (major < 3) std.debug.panic("need OpenSSL 3 or newer, found {s}", .{version});
+
+    // Copy only openssl/, since includedir also has the host's libc headers.
+    // Debian keeps some OpenSSL headers in <includedir>/<multiarch>/openssl,
+    // where <multiarch> is the last part of libdir.
+    const files = b.addWriteFiles();
+    _ = files.addCopyDirectory(b.graph.cwdRelativePath(b.pathJoin(&.{ includedir, "openssl" })), "openssl", .{});
+    const multiarch = b.pathJoin(&.{ includedir, std.fs.path.basename(libdir), "openssl" });
+    if (std.Io.Dir.accessAbsolute(b.graph.io, multiarch, .{})) |_| {
+        _ = files.addCopyDirectory(b.graph.cwdRelativePath(multiarch), "openssl", .{});
+    } else |_| {}
+
+    libzip.addCMacro("HAVE_OPENSSL", "1");
+    libzip.addIncludePath(files.getDirectory());
+    libzip.addCSourceFile(.{ .file = dep.path("lib/zip_crypto_openssl.c"), .flags = &.{"-fvisibility=hidden"} });
+
+    const stub = b.addLibrary(.{
+        .name = "crypto",
+        .linkage = .dynamic,
+        .version = .{ .major = major, .minor = 0, .patch = 0 },
+        .root_module = b.createModule(.{ .target = target }),
+    });
+    // The linker drops a library we use nothing from, so define one symbol.
+    stub.root_module.addCSourceFile(.{ .file = files.add("libcrypto_stub.c", "void RAND_bytes(void) {}\n") });
+    // linkLibrary() would add an rpath, and we'd load the stub at runtime.
+    extension.addObjectFile(stub.getEmittedBin());
+}
+
+fn pkgConfig(b: *std.Build, query: []const u8) []const u8 {
+    return std.mem.trim(u8, b.run(&.{ "pkg-config", query, "libcrypto" }), " \t\r\n");
+}
+
+/// From lib/CMakeLists.txt, minus bzip2, lzma, zstd and the crypto backends.
 const libzip_sources = [_][]const u8{
-    "zip_add.c",                          "zip_add_dir.c",                      "zip_add_entry.c",                  "zip_algorithm_deflate.c",             "zip_buffer.c",
-    "zip_close.c",                        "zip_delete.c",                       "zip_dir_add.c",                    "zip_dirent.c",                        "zip_discard.c",
-    "zip_entry.c",                        "zip_error.c",                        "zip_error_clear.c",                "zip_error_get.c",                     "zip_error_get_sys_type.c",
-    "zip_error_strerror.c",               "zip_error_to_str.c",                 "zip_extra_field.c",                "zip_extra_field_api.c",               "zip_fclose.c",
-    "zip_fdopen.c",                       "zip_file_add.c",                     "zip_file_error_clear.c",           "zip_file_error_get.c",                "zip_file_get_comment.c",
-    "zip_file_get_external_attributes.c", "zip_file_get_offset.c",              "zip_file_rename.c",                "zip_file_replace.c",                  "zip_file_set_comment.c",
-    "zip_file_set_encryption.c",          "zip_file_set_external_attributes.c", "zip_file_set_mtime.c",             "zip_file_strerror.c",                 "zip_fopen.c",
-    "zip_fopen_encrypted.c",              "zip_fopen_index.c",                  "zip_fopen_index_encrypted.c",      "zip_fread.c",                         "zip_fseek.c",
-    "zip_ftell.c",                        "zip_get_archive_comment.c",          "zip_get_archive_flag.c",           "zip_get_encryption_implementation.c", "zip_get_file_comment.c",
-    "zip_get_name.c",                     "zip_get_num_entries.c",              "zip_get_num_files.c",              "zip_hash.c",                          "zip_io_util.c",
-    "zip_libzip_version.c",               "zip_memdup.c",                       "zip_name_locate.c",                "zip_new.c",                           "zip_open.c",
-    "zip_pkware.c",                       "zip_progress.c",                     "zip_random_unix.c",                "zip_realloc.c",                       "zip_rename.c",
-    "zip_replace.c",                      "zip_set_archive_comment.c",          "zip_set_archive_flag.c",           "zip_set_default_password.c",          "zip_set_file_comment.c",
-    "zip_set_file_compression.c",         "zip_set_name.c",                     "zip_source_accept_empty.c",        "zip_source_begin_write.c",            "zip_source_begin_write_cloning.c",
-    "zip_source_buffer.c",                "zip_source_call.c",                  "zip_source_close.c",               "zip_source_commit_write.c",           "zip_source_compress.c",
-    "zip_source_crc.c",                   "zip_source_error.c",                 "zip_source_file_common.c",         "zip_source_file_stdio.c",             "zip_source_file_stdio_named.c",
-    "zip_source_free.c",                  "zip_source_function.c",              "zip_source_get_dostime.c",         "zip_source_get_file_attributes.c",    "zip_source_is_deleted.c",
-    "zip_source_layered.c",               "zip_source_open.c",                  "zip_source_pass_to_lower_layer.c", "zip_source_pkware_decode.c",          "zip_source_pkware_encode.c",
-    "zip_source_read.c",                  "zip_source_remove.c",                "zip_source_rollback_write.c",      "zip_source_seek.c",                   "zip_source_seek_write.c",
-    "zip_source_stat.c",                  "zip_source_supports.c",              "zip_source_tell.c",                "zip_source_tell_write.c",             "zip_source_window.c",
-    "zip_source_write.c",                 "zip_source_zip.c",                   "zip_source_zip_new.c",             "zip_stat.c",                          "zip_stat_index.c",
-    "zip_stat_init.c",                    "zip_strerror.c",                     "zip_string.c",                     "zip_unchange.c",                      "zip_unchange_all.c",
-    "zip_unchange_archive.c",             "zip_unchange_data.c",                "zip_utf-8.c",                      "zip_crypto_mbedtls.c",                "zip_winzip_aes.c",
-    "zip_source_winzip_aes_decode.c",     "zip_source_winzip_aes_encode.c",
+    "siphash.c",                           "zip_add.c",                        "zip_add_dir.c",                      "zip_add_entry.c",                    "zip_algorithm_deflate.c",
+    "zip_buffer.c",                        "zip_close.c",                      "zip_crypto.c",                       "zip_delete.c",                       "zip_dir_add.c",
+    "zip_dirent.c",                        "zip_discard.c",                    "zip_entry.c",                        "zip_error.c",                        "zip_error_clear.c",
+    "zip_error_get.c",                     "zip_error_get_sys_type.c",         "zip_error_strerror.c",               "zip_error_to_str.c",                 "zip_extra_field.c",
+    "zip_extra_field_api.c",               "zip_fclose.c",                     "zip_fdopen.c",                       "zip_file_add.c",                     "zip_file_error_clear.c",
+    "zip_file_error_get.c",                "zip_file_get_comment.c",           "zip_file_get_external_attributes.c", "zip_file_get_offset.c",              "zip_file_rename.c",
+    "zip_file_replace.c",                  "zip_file_set_comment.c",           "zip_file_set_encryption.c",          "zip_file_set_external_attributes.c", "zip_file_set_mtime.c",
+    "zip_file_strerror.c",                 "zip_fopen.c",                      "zip_fopen_encrypted.c",              "zip_fopen_index.c",                  "zip_fopen_index_encrypted.c",
+    "zip_fread.c",                         "zip_fseek.c",                      "zip_ftell.c",                        "zip_get_archive_comment.c",          "zip_get_archive_flag.c",
+    "zip_get_encryption_implementation.c", "zip_get_file_comment.c",           "zip_get_name.c",                     "zip_get_num_entries.c",              "zip_get_num_files.c",
+    "zip_hash.c",                          "zip_io_util.c",                    "zip_libzip_version.c",               "zip_memdup.c",                       "zip_name_locate.c",
+    "zip_new.c",                           "zip_open.c",                       "zip_pkware.c",                       "zip_progress.c",                     "zip_realloc.c",
+    "zip_rename.c",                        "zip_replace.c",                    "zip_set_archive_comment.c",          "zip_set_archive_flag.c",             "zip_set_default_password.c",
+    "zip_set_file_comment.c",              "zip_set_file_compression.c",       "zip_set_name.c",                     "zip_source_accept_empty.c",          "zip_source_at_eof.c",
+    "zip_source_begin_write.c",            "zip_source_begin_write_cloning.c", "zip_source_buffer.c",                "zip_source_call.c",                  "zip_source_close.c",
+    "zip_source_commit_write.c",           "zip_source_compress.c",            "zip_source_crc.c",                   "zip_source_error.c",                 "zip_source_file_common.c",
+    "zip_source_file_stdio.c",             "zip_source_file_stdio_named.c",    "zip_source_free.c",                  "zip_source_function.c",              "zip_source_get_dostime.c",
+    "zip_source_get_file_attributes.c",    "zip_source_is_deleted.c",          "zip_source_layered.c",               "zip_source_open.c",                  "zip_source_pass_to_lower_layer.c",
+    "zip_source_pkware_decode.c",          "zip_source_pkware_encode.c",       "zip_source_read.c",                  "zip_source_remove.c",                "zip_source_rollback_write.c",
+    "zip_source_seek.c",                   "zip_source_seek_write.c",          "zip_source_stat.c",                  "zip_source_supports.c",              "zip_source_tell.c",
+    "zip_source_tell_write.c",             "zip_source_window.c",              "zip_source_write.c",                 "zip_source_zip.c",                   "zip_source_zip_new.c",
+    "zip_stat.c",                          "zip_stat_index.c",                 "zip_stat_init.c",                    "zip_strerror.c",                     "zip_string.c",
+    "zip_unchange.c",                      "zip_unchange_all.c",               "zip_unchange_archive.c",             "zip_unchange_data.c",                "zip_utf-8.c",
+    "zip_random_unix.c",                   "zip_winzip_aes.c",                 "zip_source_winzip_aes_decode.c",     "zip_source_winzip_aes_encode.c",
 };
 
 /// Copy each header under `dir_path` into `wf` beneath `prefix`, removing the

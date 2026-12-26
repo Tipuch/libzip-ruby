@@ -1,0 +1,58 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# script/openssl-headers - get the OpenSSL headers for building the Linux gems.
+#
+#   script/openssl-headers 3|4     prints a directory for PKG_CONFIG_PATH
+#
+# script/package runs this.  `zig build` uses the system's headers instead.
+# Needs curl, tar, perl and make.
+
+require "digest"
+require "fileutils"
+require "tmpdir"
+
+RELEASES = {
+  "3" => ["3.5.10", "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03"],
+  "4" => ["4.1.1", "cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62"],
+}.freeze
+
+def fail!(message) = abort("script/openssl-headers: #{message}")
+
+def run(*cmd, chdir:)
+  output = IO.popen(cmd, chdir: chdir, err: %i[child out], &:read)
+  fail!("`#{cmd.join(' ')}` failed:\n#{output}") unless $?.success?
+end
+
+version, shasum = RELEASES[ARGV.first] || fail!("usage: script/openssl-headers #{RELEASES.keys.join('|')}")
+dir = File.join(Dir.home, ".cache", "libzip-ruby", "openssl", version)
+
+unless File.exist?(File.join(dir, "libcrypto.pc"))
+  Dir.mktmpdir do |tmp|
+    tarball = File.join(tmp, "openssl.tar.gz")
+    url = "https://github.com/openssl/openssl/releases/download/openssl-#{version}/openssl-#{version}.tar.gz"
+    warn "fetching #{url}"
+    run "curl", "-fsSL", "-o", tarball, url, chdir: tmp
+    fail!("checksum mismatch for #{url}") unless Digest::SHA256.file(tarball).hexdigest == shasum
+
+    run "tar", "xf", tarball, "--strip-components=1", chdir: tmp
+    # Fine for aarch64 too: only RC4_INT differs, and libzip doesn't use RC4.
+    run "perl", "Configure", "linux-x86_64", chdir: tmp
+    run "make", "build_generated", chdir: tmp
+
+    FileUtils.rm_rf dir
+    FileUtils.mkdir_p dir
+    FileUtils.cp_r File.join(tmp, "include"), dir
+    # Written last, so an incomplete directory is never reused.
+    File.write File.join(dir, "libcrypto.pc"), <<~PC
+      includedir=#{dir}/include
+      libdir=#{dir}/lib
+
+      Name: libcrypto
+      Description: OpenSSL headers for building libzip-ruby
+      Version: #{version}
+    PC
+  end
+end
+
+puts dir

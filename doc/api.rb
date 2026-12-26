@@ -10,8 +10,9 @@
 # installed gem, and `script/doc --check` compares it with the loaded
 # extension, so the 2 can't fall out of step.
 
-# Ruby bindings for libzip[https://libzip.org], with libzip, zlib and mbedTLS
-# linked into the extension.
+# Ruby bindings for libzip[https://libzip.org], with libzip and zlib linked
+# into the extension. Encryption uses the system's OpenSSL (3 or 4) on
+# Linux and CommonCrypto on macOS.
 #
 #   require "libzip"
 #
@@ -25,7 +26,7 @@
 module LibZip
   # The gem version, written into the extension at build time from
   # libzip-ruby.gemspec.
-  VERSION = "0.1.0"
+  VERSION = "0.1.1"
 
   # A zip archive, open for reading, writing, or both.
   #

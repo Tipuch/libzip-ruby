@@ -38,6 +38,7 @@ pub const ExitCode = enum(c_int) {
     data_length = c.ZIP_ER_DATA_LENGTH, // N Unexpected length of data
     not_allowed = c.ZIP_ER_NOT_ALLOWED, // N Not allowed in torrentzip
     truncated_zip = c.ZIP_ER_TRUNCATED_ZIP, // N Possibly truncated or corrupted zip archive
+    ef_too_large = c.ZIP_ER_EF_TOO_LARGE, // N Extra fields too large
 };
 
 pub const ErrorKind = enum {
@@ -69,7 +70,7 @@ const error_table = [_]ErrorGroup{
     .{ .kind = .unsupported, .codes = &.{ ExitCode.encrnotsupp, ExitCode.opnotsupp } },
     .{ .kind = .not_found, .codes = &.{ExitCode.noent} },
     .{ .kind = .already_exists, .codes = &.{ExitCode.exists} },
-    .{ .kind = .invalid_argument, .codes = &.{ExitCode.inval} },
+    .{ .kind = .invalid_argument, .codes = &.{ ExitCode.inval, ExitCode.ef_too_large } },
     .{ .kind = .permission, .codes = &.{ ExitCode.rdonly, ExitCode.not_allowed } },
     .{ .kind = .password, .codes = &.{ ExitCode.nopasswd, ExitCode.wrongpasswd } },
     .{ .kind = .entry, .codes = &.{ ExitCode.zipclosed, ExitCode.changed, ExitCode.deleted, ExitCode.inuse, ExitCode.cancelled } },

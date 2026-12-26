@@ -6,15 +6,18 @@
 #ifndef _HAD_ZIPCONF_H
 #include "zipconf.h"
 #endif
-/* Hand-resolved from libzip 1.11.4 config.h.in: common POSIX subset.
-   Crypto backends, bzip2/lzma/zstd, and Windows-only features are
-   deliberately disabled for the v1 static build. */
+/* Filled in by hand from libzip 1.12.1's config.h.in, for Linux and macOS.
+   bzip2, lzma and zstd are off.  build.zig defines the crypto macros. */
 #define ENABLE_FDOPEN 1
 #define HAVE_FILENO 1
 #define HAVE_FCHMOD 1
 #define HAVE_FSEEKO 1
 #define HAVE_FTELLO 1
 #define HAVE_LOCALTIME_R 1
+/* On Linux, random bytes come from OpenSSL. */
+#ifdef __APPLE__
+#define HAVE_ARC4RANDOM 1
+#endif
 #define HAVE_MKSTEMP 1
 #define HAVE_SNPRINTF 1
 #define HAVE_STRCASECMP 1

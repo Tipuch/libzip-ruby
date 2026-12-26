@@ -1,0 +1,57 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# script/smoke-gem - check that the installed libzip-ruby gem works.
+#
+#   gem install --local pkg/libzip-ruby-<version>-<platform>.gem
+#   script/smoke-gem
+#
+# The test suite only tests zig-out.  This tests the finished gem.
+
+require "tmpdir"
+require "libzip"
+
+FIXTURE = File.expand_path("../test/fixtures/aes256.zip", __dir__)
+PASSWORD = "smoke-test"
+CONTENT = "libzip-ruby smoke test\n" * 1000
+
+def check(label)
+  abort "FAIL #{label}" unless yield
+  puts "ok   #{label}"
+end
+
+def rejects_wrong_password?(path, entry)
+  LibZip::File.open(path, password: "wrong") { |zip| zip.read(entry) }
+  false
+rescue LibZip::PasswordError
+  true
+end
+
+extension = $LOADED_FEATURES.grep(/libzip_ruby\.(so|bundle)\z/).first
+gem_dir = Gem.loaded_specs["libzip-ruby"]&.gem_dir
+check("the extension comes from the installed gem") { gem_dir && extension&.start_with?(gem_dir) }
+
+Dir.mktmpdir do |dir|
+  %i[none aes128 aes192 aes256].each do |encryption|
+    path = File.join(dir, "#{encryption}.zip")
+    options = encryption == :none ? {} : { encryption: encryption, password: PASSWORD }
+
+    LibZip::File.open(path, create: true) do |zip|
+      zip.get_output_stream("data.txt", **options) { |out| out.write(CONTENT) }
+    end
+
+    check("#{encryption} round trip") do
+      LibZip::File.open(path, password: PASSWORD) { |zip| zip.read("data.txt") } == CONTENT
+    end
+    next if encryption == :none
+
+    check("#{encryption} rejects a wrong password") { rejects_wrong_password?(path, "data.txt") }
+  end
+end
+
+check("reads an AES-256 archive written by 7-Zip") do
+  LibZip::File.open(FIXTURE, password: PASSWORD) { |zip| zip.read("hello.txt") } == "written by 7-Zip\n"
+end
+
+puts "libzip-ruby #{LibZip::VERSION} works on #{RUBY_DESCRIPTION}"
+puts "loaded #{extension.delete_prefix("#{gem_dir}/")}"

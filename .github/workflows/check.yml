@@ -33,6 +33,6 @@ jobs:
           key: zig-${{ runner.os }}-${{ steps.zig.outputs.version }}-ruby-${{ matrix.ruby }}-${{ hashFiles('build.zig', 'build.zig.zon') }}
           restore-keys: zig-${{ runner.os }}-${{ steps.zig.outputs.version }}-ruby-${{ matrix.ruby }}-
       - run: script/install-zig
-      - run: sudo apt-get update && sudo apt-get install -y valgrind
+      - run: sudo apt-get update && sudo apt-get install -y valgrind libssl-dev pkgconf
       - run: script/check
       - run: script/doc --check

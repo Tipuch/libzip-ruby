@@ -6,11 +6,13 @@ writing zip archives.
 - **No compile step.** libzip and zlib are statically linked into the
   extension and published precompiled per platform, so `gem install` calls no
   C toolchain.
-- **No runtime dependencies.** No system libzip, no zlib, no OpenSSL needed. .
+- **Few runtime dependencies.** No system libzip or zlib needed. On Linux the
+  gem uses the system's OpenSSL, either 3 or 4; macOS needs nothing extra.
 - **Familiar surface.** `LibZip::File.open` / `#add` / `#get_output_stream` /
   `#read`.
 - **Encryption included.** AES-128/192/256 reading and writing, plus read-only
-  ZipCrypto, with the crypto performed by a statically linked mbedTLS.
+  ZipCrypto, with the crypto performed by the system's OpenSSL on Linux and
+  CommonCrypto on macOS.
 
 Requires Ruby 3.3 or newer.
 
@@ -407,7 +409,8 @@ the call fails even when the archive was opened with the right one.
 - AES entries use AE-2, which stores no CRC, so the HMAC is the only integrity
   check for them and `Entry#crc` may be `0`. Tampering surfaces as
   `LibZip::DecompressionError` when the entry is read to the end.
-- Crypto is using mbedTLS 3.6, statically linked like libzip and zlib.
+- Crypto comes from the system: OpenSSL 3 or 4 on Linux, CommonCrypto on macOS. Its
+  security fixes arrive with system updates, not with a new gem.
 
 ## API reference
 
@@ -489,15 +492,19 @@ end
 
 ## Under the hood
 
-- libzip 1.11.4, zlib 1.3.2 and mbedTLS 3.6 are pinned in `build.zig.zon` and
-  compiled into a single shared object per platform; only libc (and libm)
-  remains a runtime dependency.
+- libzip 1.12.1 and zlib 1.3.2 are pinned in `build.zig.zon` and compiled into
+  a single shared object per platform. The runtime dependencies are libc, libm
+  and, on Linux, OpenSSL's libcrypto.
+- Linux gems carry the extension twice, linked to OpenSSL 3 and to OpenSSL 4,
+  and load the newest one the system supports. With neither installed,
+  `require "libzip"` raises `LoadError`, even if you never use encryption.
 - The build is Zig only (`build.zig`), including the small host program that
   regenerates libzip's error strings from the libzip headers.
 - `script/package` builds the platform gems; `.github/workflows/package.yml`
   runs it in CI.
 
-To contribute to the project:
+To contribute to the project (on Linux you also need pkg-config and the OpenSSL
+headers, `libssl-dev` on Debian and Ubuntu):
 
 ```sh
 mise install           # Zig 0.17.1, per mise.toml
@@ -515,9 +522,8 @@ The API reference is written out by hand in `doc/api.rb`.
 
 Apache License 2.0. The full text is in `LICENSE`.
 
-The extension links 3 libraries statically, so their terms travel with the
+The extension links 2 libraries statically, so their terms travel with the
 gem:
 
-- libzip 1.11.4 is BSD 3-Clause.
+- libzip 1.12.1 is BSD 3-Clause.
 - zlib 1.3.2 is the zlib license.
-- mbedTLS 3.6.6 is Apache-2.0.
