@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 Gem::Specification.new do |spec|
   spec.name     = "libzip-ruby"
   # Single source of truth: build.zig reads this file and stamps the value into

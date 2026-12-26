@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 # doc/api.rb - the API reference, and only that.
 #
 # The extension is written in Zig (src/*.zig). RDoc can read a C extension but
@@ -52,29 +54,31 @@ module LibZip
   class File
     include Enumerable
 
-    # Opens the archive at +path+.
-    #
-    # With +create+ the archive is created when +path+ doesn't exist; an
-    # existing file is opened as it is and isn't truncated, so +create+ is safe
-    # to pass whenever you intend to write. Without it, a missing +path+ fails
-    # with LibZip::NotFoundError.
-    #
-    # +password+ becomes the archive default: the password each read of an
-    # encrypted entry falls back to. See #password=, and the call-level
-    # +password+ of #read and #get_input_stream.
-    #
-    # Without a block you get the archive and you call #close yourself. With a
-    # block the archive is yielded; on normal exit it's closed and committed
-    # and the block's value comes back from ::open. If the block fails, the
-    # archive is thrown away: no bytes are written, and an archive that ::open
-    # had just created is removed from disk.
-    #
-    #   LibZip::File.open("archive.zip")                 # read
-    #   LibZip::File.open("archive.zip", create: true)   # read and write
-    #   LibZip::File.open("secrets.zip", password: "hunter2") { |zip| ... }
-    #
-    # A 2nd argument that isn't a Hash is a TypeError.
-    def self.open(path, create: false, password: nil) # :yields: zip
+    class << self
+      # Opens the archive at +path+.
+      #
+      # With +create+ the archive is created when +path+ doesn't exist; an
+      # existing file is opened as it is and isn't truncated, so +create+ is safe
+      # to pass whenever you intend to write. Without it, a missing +path+ fails
+      # with LibZip::NotFoundError.
+      #
+      # +password+ becomes the archive default: the password each read of an
+      # encrypted entry falls back to. See #password=, and the call-level
+      # +password+ of #read and #get_input_stream.
+      #
+      # Without a block you get the archive and you call #close yourself. With a
+      # block the archive is yielded; on normal exit it's closed and committed
+      # and the block's value comes back from ::open. If the block fails, the
+      # archive is thrown away: no bytes are written, and an archive that ::open
+      # had just created is removed from disk.
+      #
+      #   LibZip::File.open("archive.zip")                 # read
+      #   LibZip::File.open("archive.zip", create: true)   # read and write
+      #   LibZip::File.open("secrets.zip", password: "hunter2") { |zip| ... }
+      #
+      # A 2nd argument that isn't a Hash is a TypeError.
+      def open(path, create: false, password: nil) # :yields: zip
+      end
     end
 
     # Writes the central directory, flushes the archive to disk, and releases

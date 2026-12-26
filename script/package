@@ -175,7 +175,7 @@ class Packager
         # the child inherits --targets.  It skips anything already built.
         say "switch to ruby #{abi}"
         sh "mise", "exec", "ruby@#{abi}", "--", File.join(ROOT, "script", "package"),
-           "build", "--targets=#{targets.join(',')}"
+          "build", "--targets=#{targets.join(',')}"
       end
     end
     gem
@@ -207,9 +207,9 @@ class Packager
     prefix = build_prefix(platform)
     FileUtils.rm_rf prefix
     sh env, "zig", "build",
-       "-Dtarget=#{TARGETS.fetch(platform)[:zig]}",
-       "-Doptimize=#{options[:optimize]}",
-       "--prefix", prefix
+      "-Dtarget=#{TARGETS.fetch(platform)[:zig]}",
+      "-Doptimize=#{options[:optimize]}",
+      "--prefix", prefix
 
     # zig installs exactly one artifact: libzip_ruby.so, or libzip_ruby.dylib on
     # Darwin, where Ruby wants the file named .bundle.

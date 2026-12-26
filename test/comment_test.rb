@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 require_relative "helper"
 require "tmpdir"
 require "fileutils"
@@ -65,7 +67,7 @@ class CommentTest < Minitest::Test
       assert_nil(zip.comment = nil)
       # libzip exposes the original archive comment until close when a pending
       # archive-comment clear has no replacement string. Reopen below verifies
-      # that the clear is committed. 
+      # that the clear is committed.
     end
 
     reopen { |zip| assert_nil zip.comment }

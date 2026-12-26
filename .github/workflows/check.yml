@@ -12,6 +12,18 @@ permissions:
   contents: read
 
 jobs:
+  lint:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ruby/setup-ruby@f884dc15baee04711bdc8ba045734660bee089a8 # v1.350.0
+        with:
+          ruby-version: "4.1"
+          bundler-cache: true
+      - run: script/install-zig
+      - run: zig fmt --check build.zig build.zig.zon build src
+      - run: bundle exec rubocop
+
   check:
     runs-on: ubuntu-26.04
     env:

@@ -71,10 +71,10 @@ end
 
 def generate
   rdoc "--op", HTML_DIR,
-       "--main", "README.md",
-       "--title", "libzip-ruby #{gem_version}",
-       "--visibility", "public",
-       "README.md", "doc/api.rb", "lib"
+    "--main", "README.md",
+    "--title", "libzip-ruby #{gem_version}",
+    "--visibility", "public",
+    "README.md", "doc/api.rb", "lib"
   say "-> #{HTML_DIR.delete_prefix("#{ROOT}/")}/index.html"
 end
 

@@ -1,0 +1,13 @@
+inherit_gem:
+  rubocop-shopify: rubocop.yml
+
+AllCops:
+  # The oldest Ruby we support, as in libzip-ruby.gemspec.
+  TargetRubyVersion: 3.3
+  Exclude:
+    - ".cache/**/*"
+    - ".zig-cache/**/*"
+    - "pkg/**/*"
+    - "vendor/**/*"
+    - "zig-out/**/*"
+    - "zig-pkg/**/*"

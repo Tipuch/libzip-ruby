@@ -514,6 +514,9 @@ zig build test         # Zig unit tests + the minitest suite
 script/doc             # API docs into doc/html
 script/doc --check     # doc/api.rb vs. the built extension
 script/package list    # platform matrix, and what this host can build
+bundle install         # RuboCop, with Shopify's settings
+bundle exec rubocop    # Ruby style
+zig fmt --check build.zig build.zig.zon build src
 ```
 
 The API reference is written out by hand in `doc/api.rb`.

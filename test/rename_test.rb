@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 require_relative "helper"
 require "tmpdir"
 require "fileutils"
@@ -349,7 +351,7 @@ class RenameTest < Minitest::Test
 
   private
 
-  def foreign_zip_info(path) 
+  def foreign_zip_info(path)
     # Checks the archive with python's zipfile, which shares no code with us.
     out = IO.popen([PYTHON, "-c", PYTHON_SCRIPT, path], &:read)
     unless $?.success?
